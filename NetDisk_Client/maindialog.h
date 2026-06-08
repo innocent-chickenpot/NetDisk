@@ -42,6 +42,8 @@ signals:
     void SIG_setUploadPause( int timestamp , int isPause );
     //设置下载暂停 0 开始 1 暂停
     void SIG_setDownloadPause( int timestamp , int isPause );
+    //播放视频(在线流式)
+    void SIG_playVideo( int fileid , QString dir);
 public:
     MainDialog(QWidget *parent = nullptr);
     ~MainDialog();
@@ -78,6 +80,7 @@ public slots:
     void slot_deleteFile(bool flag);
     void slot_storeFile(bool flag);
     void slot_getShare(bool flag);
+    void slot_playVideo(bool flag);
 
     void slot_uploadPause(bool flag);
     void slot_uploadResume(bool flag);

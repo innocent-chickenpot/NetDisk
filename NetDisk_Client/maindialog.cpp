@@ -42,15 +42,18 @@ MainDialog::MainDialog(QWidget *parent)
     QAction *action_deleteFile = new QAction("删除文件");
     QAction *action_storeFile = new QAction("收藏");
     QAction *action_getShare = new QAction("获取分享");
+    QAction *action_playVideo = new QAction("在线播放");
 
     m_menuFileInfo.addAction( action_addFolder );
-    m_menuFileInfo.addSeparator(); // 加入分隔符
+    m_menuFileInfo.addSeparator();
     m_menuFileInfo.addAction( action_downloadFile );
     m_menuFileInfo.addAction( action_shareFile );
     m_menuFileInfo.addAction( action_deleteFile );
     m_menuFileInfo.addAction( action_storeFile );
-    m_menuFileInfo.addSeparator(); // 加入分隔符
+    m_menuFileInfo.addSeparator();
     m_menuFileInfo.addAction( action_getShare );
+    m_menuFileInfo.addSeparator();
+    m_menuFileInfo.addAction( action_playVideo );
 
 
     connect( action_downloadFile , SIGNAL( triggered(bool) )
@@ -63,6 +66,8 @@ MainDialog::MainDialog(QWidget *parent)
             this , SLOT( slot_storeFile(bool)));
     connect(action_getShare , SIGNAL(triggered(bool)) ,
             this , SLOT( slot_getShare(bool)));
+    connect(action_playVideo, SIGNAL(triggered(bool)),
+            this, SLOT(slot_playVideo(bool)));
 
     //添加右键显示菜单  lambda表达式  匿名函数
     // [ ] 捕捉列表 ( ) 函数参数列表  { } 函数体
@@ -297,6 +302,22 @@ void MainDialog::slot_getShare(bool flag)
     }
     //发送信号  什么目录下面 添加什么分享码的文件
     Q_EMIT SIG_getShareByLink( code , ui->lb_path->text() );
+}
+
+void MainDialog::slot_playVideo(bool flag)
+{
+    QVector<int> array;
+    int count = ui->table_file->rowCount();
+    for (int i = 0; i < count; ++i)
+    {
+        MyTableWidgetItem *item0 = (MyTableWidgetItem *)ui->table_file->item(i, 0);
+        if (item0->checkState() == Qt::Checked)
+        {
+            array.push_back(item0->m_info.fileid);
+        }
+    }
+    if (array.isEmpty()) return;
+    Q_EMIT SIG_playVideo(array.first(), ui->lb_path->text());
 }
 
 void MainDialog::slot_uploadPause(bool flag)
@@ -798,7 +819,25 @@ void MainDialog::on_table_file_cellDoubleClicked(int row, int column)
     //首先 拿到双击的那行的文件名字
     MyTableWidgetItem * item0 = (MyTableWidgetItem *)ui->table_file->item( row, 0 );
 
-    // 判断是不是文件夹  是文件夹 可以跳转( 是文件 考虑 打开文件 todo )
+    // 如果是视频文件，在线播放
+    if (item0->m_info.type == "file")
+    {
+        QString name = item0->m_info.name.toLower();
+        QStringList videoExts = {".mp4", ".avi", ".mkv", ".webm", ".mov", ".flv", ".wmv", ".rmvb", ".ts", ".m4v"};
+        bool isVideo = false;
+        for (const QString &ext : videoExts)
+        {
+            if (name.endsWith(ext)) { isVideo = true; break; }
+        }
+        if (isVideo)
+        {
+            QString dir = ui->lb_path->text();
+            Q_EMIT SIG_playVideo(item0->m_info.fileid, dir);
+            return;
+        }
+    }
+
+    // 判断是不是文件夹  是文件夹 可以跳转
     if( item0->m_info.type != "file" ){
         // 是文件夹 路径 拼接
         QString dir = ui->lb_path->text() + item0->m_info.name + "/";

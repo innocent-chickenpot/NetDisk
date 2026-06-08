@@ -5,8 +5,11 @@
 #include"TcpClientMediator.h"
 #include"TcpServerMediator.h"
 #include<QMessageBox>
-//配置文件使用的类
 #include <QSettings>
+#include "playerdialog.h"
+#include "videoplayer.h"
+#include "streambuffer.h"
+#include "playcontext.h"
 
 //宏定义协议映射表，方便阅读
 #define NetMap(a) m_netPackMAP [a - _DEF_PACK_BASE]
@@ -81,6 +84,9 @@ CKernel::CKernel(QObject *parent) : QObject(parent),m_id(0),m_curDir("/")
              this ,SLOT(slot_setUploadPause(int,int)) );
     connect( m_mainDialog , SIGNAL(SIG_setDownloadPause(int,int)) ,
              this ,SLOT(slot_setDownloadPause(int,int)) );
+
+    connect(m_mainDialog, SIGNAL(SIG_playVideo(int,QString)),
+            this, SLOT(slot_playVideo(int,QString)));
 
 #ifdef USE_SERVER
     m_tcpServer = new TcpServerMediator;
@@ -699,6 +705,54 @@ void CKernel::slot_dealFileHeaderRq(unsigned int lSendIP, char *buf, int nlen)
 {
     //拆包
     STRU_FILE_HEADER_RQ* rq = (STRU_FILE_HEADER_RQ*)buf;
+
+    // 播放路径：检查是否是播放请求
+    if (m_pendingPlayTimestamps.count(rq->timestamp) > 0)
+    {
+        m_pendingPlayTimestamps.erase(rq->timestamp);
+
+        PlayContext* ctx = new PlayContext;
+        ctx->fileid = rq->fileid;
+        ctx->timestamp = rq->timestamp;
+
+        ctx->streamBuffer = new StreamBuffer(rq->size);
+
+        ctx->playerDialog = new PlayerDialog;
+        ctx->videoPlayer = ctx->playerDialog->getVideoPlayer();
+        ctx->videoPlayer->setStreamBuffer(ctx->streamBuffer);
+
+        connect(ctx->playerDialog, &PlayerDialog::SIG_closePlay, this, [this, timestamp = rq->timestamp]() {
+            cleanupPlayContext(timestamp);
+        });
+
+        // 播放器 seek 时发送续传请求
+        connect(ctx->videoPlayer, &VideoPlayer::SIG_seekRequest, this, [this, timestamp = rq->timestamp](int64_t pos) {
+            if (m_mapPlayContext.count(timestamp) == 0) return;
+            PlayContext* pctx = m_mapPlayContext[timestamp];
+            STRU_CONTINUE_DOWNLOAD_RQ rq;
+            rq.fileid = pctx->fileid;
+            rq.timestamp = timestamp;
+            rq.pos = (int)pos;
+            rq.userid = m_id;
+            memset(rq.dir, 0, sizeof(rq.dir));
+            SendData((char*)&rq, sizeof(rq));
+        });
+
+        m_mapPlayContext[timestamp] = ctx;
+
+        ctx->playerDialog->show();
+
+        // 发送 FILE_HEADER_RS 触发服务端开始发送数据
+        STRU_FILE_HEADER_RS rs;
+        rs.fileid = rq->fileid;
+        rs.result = 1;
+        rs.timestamp = rq->timestamp;
+        rs.userid = m_id;
+        SendData((char*)&rs, sizeof(rs));
+
+        return;
+    }
+
     //创建文件信息结构体 赋值
     FileInfo info;
     //默认路径：syspath(不含最后的'/') + dir + name
@@ -760,6 +814,32 @@ void CKernel::slot_dealFileContentRq(unsigned int lSendIP, char *buf, int nlen)
 {
     //拆包
     STRU_FILE_CONTENT_RQ * rq = (STRU_FILE_CONTENT_RQ *)buf;
+
+    // 播放路径
+    if (m_mapPlayContext.count(rq->timestamp) > 0)
+    {
+        PlayContext* ctx = m_mapPlayContext[rq->timestamp];
+        ctx->streamBuffer->write((const uint8_t*)rq->content, rq->len);
+
+        STRU_FILE_CONTENT_RS rs;
+        rs.fileid = rq->fileid;
+        rs.len = rq->len;
+        rs.timestamp = rq->timestamp;
+        rs.userid = m_id;
+
+        if (rq->len < _DEF_BUFFER)
+        {
+            rs.result = 1;
+            ctx->streamBuffer->setEOF();
+        }
+        else
+        {
+            rs.result = 1;
+        }
+
+        SendData((char*)&rs, sizeof(rs));
+        return;
+    }
 
     //拿到文件信息结构
     if( m_mapTimestampToFileInfo.count( rq->timestamp ) == 0 ) return;
@@ -1116,14 +1196,16 @@ void CKernel::slot_dealContinueUploadRs(unsigned int lSendIP, char *buf, int nle
     //拆包
     STRU_CONTINUE_UPLOAD_RS* rs = (STRU_CONTINUE_UPLOAD_RS*)buf;
 
+    //更新进度条（登录后查询进度时 info 不在 map 中，只更新进度条不开始上传）
+    m_mainDialog->slot_updateUploadFileProgress( rs->timestamp, rs->pos );
+
     //通过map拿到文件信息
     if( m_mapTimestampToFileInfo.count( rs->timestamp ) == 0 ) return;
     FileInfo & info = m_mapTimestampToFileInfo[rs->timestamp];
-    //文件位置跳转 pos 更新 界面显示 百分比更新
+    //文件位置跳转 pos 更新
     info.pos = rs->pos;
     fseek( info.pFile , rs->pos , SEEK_SET ); //从起始位置跳 pos那么多
 
-    m_mainDialog->slot_updateUploadFileProgress( info.timestamp , info.pos );
     //发送文件块请求
     STRU_FILE_CONTENT_RQ rq;
     //读文件
@@ -1189,10 +1271,15 @@ void CKernel::InitDatabase(int id)
             info.isPause = 1;
 
             m_mainDialog->slot_insertUploadFile( info );
-            //上传续传 控件 上看不到进行到多少
-            //todo 获取当前位置
 
-            //同步控件的位置
+            //向服务端查询已上传进度，更新进度条
+            STRU_CONTINUE_UPLOAD_RQ rq;
+            string strDir = info.dir.toStdString();
+            strcpy( rq.dir , strDir.c_str() );
+            rq.fileid = info.fileid;
+            rq.timestamp = info.timestamp;
+            rq.userid = m_id;
+            SendData( (char*)&rq , sizeof(rq) );
         }
 
         //加载下载任务
@@ -1313,6 +1400,41 @@ void CKernel::slot_getDownloadTask(QList<FileInfo> &infoList)
 
 
 
+
+void CKernel::slot_playVideo(int fileid, QString dir)
+{
+    int timestamp = QDateTime::currentDateTime().toString("hhmmsszzz").toInt();
+    while (m_mapTimestampToFileInfo.count(timestamp) > 0
+           || m_pendingPlayTimestamps.count(timestamp) > 0)
+    {
+        timestamp++;
+    }
+    m_pendingPlayTimestamps.insert(timestamp);
+
+    STRU_DOWNLOAD_FILE_RQ rq;
+    std::string strDir = dir.toStdString();
+    strcpy(rq.dir, strDir.c_str());
+    rq.fileid = fileid;
+    rq.timestamp = timestamp;
+    rq.userid = m_id;
+
+    SendData((char*)&rq, sizeof(rq));
+}
+
+void CKernel::cleanupPlayContext(int timestamp)
+{
+    if (m_mapPlayContext.count(timestamp) == 0) return;
+
+    PlayContext* ctx = m_mapPlayContext[timestamp];
+    ctx->videoPlayer->stop(true);
+    ctx->videoPlayer->wait(3000);
+
+    delete ctx->videoPlayer;
+    delete ctx->streamBuffer;
+    delete ctx->playerDialog;
+    delete ctx;
+    m_mapPlayContext.erase(timestamp);
+}
 
 #ifdef USE_SERVER
 void CKernel::slot_dealServerData(unsigned int lSendIP, char *buf, int nlen)
