@@ -94,6 +94,8 @@ public:
     void stop(bool isWait);
     PlayerState playerState() const;
 
+    VideoState m_videoState;
+
 public slots:
     void SendGetOneImage(QImage &img);
 

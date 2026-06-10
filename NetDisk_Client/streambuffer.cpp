@@ -1,4 +1,5 @@
 #include "streambuffer.h"
+#include <cstdio>
 #include <cstring>
 #include <algorithm>
 

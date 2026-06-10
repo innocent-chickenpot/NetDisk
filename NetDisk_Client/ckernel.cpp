@@ -707,7 +707,7 @@ void CKernel::slot_dealFileHeaderRq(unsigned int lSendIP, char *buf, int nlen)
     STRU_FILE_HEADER_RQ* rq = (STRU_FILE_HEADER_RQ*)buf;
 
     // 播放路径：检查是否是播放请求
-    if (m_pendingPlayTimestamps.count(rq->timestamp) > 0)
+    if (m_pendingPlayTimestamps.contains(rq->timestamp) > 0)
     {
         m_pendingPlayTimestamps.erase(rq->timestamp);
 
@@ -1160,7 +1160,7 @@ void CKernel::slot_changeName(QString newName)
 {
     qDebug()<<__func__;
     //发请求
-    STRU_CHANGE_NAME_RQ rq;
+    STRU_CHANGE_NAME_RQ rq;、
     std::string strName = newName.toUtf8().toStdString();
     strcpy(rq.newName,strName.c_str());
     rq.userid = m_id;
@@ -1405,7 +1405,7 @@ void CKernel::slot_playVideo(int fileid, QString dir)
 {
     int timestamp = QDateTime::currentDateTime().toString("hhmmsszzz").toInt();
     while (m_mapTimestampToFileInfo.count(timestamp) > 0
-           || m_pendingPlayTimestamps.count(timestamp) > 0)
+           || m_pendingPlayTimestamps.contains(timestamp) > 0)
     {
         timestamp++;
     }
