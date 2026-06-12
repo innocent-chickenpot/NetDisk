@@ -1333,7 +1333,7 @@ void CKernel::slot_playVideo(int fileid, QString dir, QString fileName)
 {
     // 1. 生成 timestamp 和 token
     int ts = (int)QDateTime::currentSecsSinceEpoch();
-    QString raw = QString::number(ts) + QString::number(m_id) + "NetDisk_Secret_Key";
+    QString raw = QString::number(ts) + QString::number(m_id) + " NetDisk_Secret_Key";
     MD5 md5(raw.toStdString());
     QString token = md5.toString().c_str();
 
