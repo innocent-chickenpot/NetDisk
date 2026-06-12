@@ -378,6 +378,21 @@ PlayerState VideoPlayer::playerState() const
     return m_playerState;
 }
 
+int64_t VideoPlayer::getCurrentPos()
+{
+    if (m_videoState.pFormatCtx == nullptr) return 0;
+    if (m_videoState.videoStream == -1 && m_videoState.audioStream == -1) return 0;
+    return (int64_t)m_videoState.audio_clock;
+}
+
+int64_t VideoPlayer::getDuration()
+{
+    if (m_videoState.pFormatCtx == nullptr) return 0;
+    int64_t duration = m_videoState.pFormatCtx->duration;
+    if (duration == AV_NOPTS_VALUE) return 0;
+    return duration;
+}
+
 
 void VideoPlayer::setFileName(const QString &newFileName)
 {
