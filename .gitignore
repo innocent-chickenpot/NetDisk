@@ -1,0 +1,14 @@
+# Build artifacts
+*.o
+*.obj
+moc_*.cpp
+ui_*.h
+qrc_*.cpp
+Makefile
+
+# IDE
+*.pro.user
+build-*/
+
+# Worktrees
+.worktrees/
