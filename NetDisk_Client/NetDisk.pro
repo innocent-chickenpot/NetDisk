@@ -26,7 +26,6 @@ SOURCES += \
     mytablewidgetitem.cpp \
     packetqueue.cpp \
     playerdialog.cpp \
-    streambuffer.cpp \
     videoplayer.cpp
 
 HEADERS += \
@@ -36,9 +35,7 @@ HEADERS += \
     maindialog.h \
     mytablewidgetitem.h \
     packetqueue.h \
-    playcontext.h \
     playerdialog.h \
-    streambuffer.h \
     videoplayer.h
 
 FORMS += \

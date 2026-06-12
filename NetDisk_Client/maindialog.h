@@ -43,7 +43,7 @@ signals:
     //设置下载暂停 0 开始 1 暂停
     void SIG_setDownloadPause( int timestamp , int isPause );
     //播放视频(在线流式)
-    void SIG_playVideo( int fileid , QString dir);
+    void SIG_playVideo( int fileid , QString dir , QString fileName);
 public:
     MainDialog(QWidget *parent = nullptr);
     ~MainDialog();
