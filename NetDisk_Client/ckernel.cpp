@@ -1340,20 +1340,21 @@ void CKernel::slot_playVideo(int fileid, QString dir, QString fileName)
     QString token = QString::fromLatin1(
         digest.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
 
-    // 2. URL 编码文件名和路径（中文等特殊字符）
-    QByteArray encodedName = QUrl::toPercentEncoding(fileName);
-    QByteArray encodedDir = QUrl::toPercentEncoding(dir);
+    // 2. 用 QUrl 构建 URL（自动处理路径编码，#include <QUrl> 已有）
+    QString path = "/files/" + QString::number(m_id) + dir + fileName;
+    QUrl url;
+    url.setScheme("http");
+    url.setHost(m_ip);
+    url.setPort(8080);
+    url.setPath(path);
+    url.setQuery(QString("md5=%1&ts=%2&uid=%3")
+        .arg(token)
+        .arg(QString::number(ts))
+        .arg(QString::number(m_id)));
 
-    // 3. 拼接 HTTP URL（不能用 .arg() 链，因为 URL 编码后的 %XX 会被 .arg() 误当占位符）
-    QString url = "http://" + m_ip + ":8080/files/"
-                  + QString::number(m_id)
-                  + QString::fromUtf8(encodedDir)
-                  + QString::fromUtf8(encodedName)
-                  + "?md5=" + token
-                  + "&ts=" + QString::number(ts)
-                  + "&uid=" + QString::number(m_id);
+    QString urlStr = url.toString(QUrl::FullyEncoded);
 
-    qDebug() << "slot_playVideo URL:" << url;
+    qDebug() << "slot_playVideo URL:" << urlStr;
 
     // 4. 创建播放器
     PlayerDialog* dialog = new PlayerDialog;
@@ -1370,7 +1371,7 @@ void CKernel::slot_playVideo(int fileid, QString dir, QString fileName)
     dialog->show();
 
     // 7. 设置 URL 开始播放
-    player->setUrl(url);
+    player->setUrl(urlStr);
 }
 
 void CKernel::cleanupPlayDialog(int timestamp)
