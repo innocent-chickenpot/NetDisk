@@ -1088,7 +1088,7 @@ void CKernel::slot_changeName(QString newName)
 {
     qDebug()<<__func__;
     //发请求
-    STRU_CHANGE_NAME_RQ rq;、
+    STRU_CHANGE_NAME_RQ rq;
     std::string strName = newName.toUtf8().toStdString();
     strcpy(rq.newName,strName.c_str());
     rq.userid = m_id;
@@ -1332,7 +1332,7 @@ void CKernel::slot_getDownloadTask(QList<FileInfo> &infoList)
 void CKernel::slot_playVideo(int fileid, QString dir, QString fileName)
 {
     // 1. 生成 timestamp 和 token
-    int ts = QDateTime::currentSecsSinceEpoch().toInt();
+    int ts = (int)QDateTime::currentSecsSinceEpoch();
     QString raw = QString::number(ts) + QString::number(m_id) + "NetDisk_Secret_Key";
     MD5 md5(raw.toStdString());
     QString token = md5.toString().c_str();
