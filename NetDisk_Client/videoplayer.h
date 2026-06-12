@@ -28,13 +28,11 @@ extern "C"
 }
 
 class VideoPlayer;
-class StreamBuffer;
 
 typedef struct VideoState {
     AVFormatContext *pFormatCtx;
-    AVIOContext *avio_ctx;
-    uint8_t *avio_buf;
 
+    // 音频
     AVStream *audio_st;
     PacketQueue *audioq;
     AVCodecContext *pAudioCodecCtx;
@@ -47,6 +45,7 @@ typedef struct VideoState {
     unsigned int audio_buf_index = 0;
     AVFrame *audioFrame;
 
+    // 视频
     AVStream *video_st;
     PacketQueue *videoq;
     AVCodecContext *pCodecCtx;
@@ -54,25 +53,35 @@ typedef struct VideoState {
     double video_clock;
     SDL_Thread *video_tid;
 
+    // 播放控制
     bool isPause;
     bool quit;
     bool readFinished;
     bool readThreadFinished;
     bool videoThreadFinished;
 
-    int seek_req;
-    int64_t seek_pos;
-    int seek_flag_audio;
-    int seek_flag_video;
-    double seek_time;
     int64_t start_time;
 
     VideoState()
     {
         audio_clock = video_clock = start_time = 0;
         pFormatCtx = nullptr;
-        avio_ctx = nullptr;
-        avio_buf = nullptr;
+        audio_st = nullptr;
+        audioq = nullptr;
+        pAudioCodecCtx = nullptr;
+        audioStream = -1;
+        audioID = 0;
+        audioFrame = nullptr;
+        video_st = nullptr;
+        videoq = nullptr;
+        pCodecCtx = nullptr;
+        videoStream = -1;
+        video_tid = nullptr;
+        isPause = false;
+        quit = false;
+        readFinished = false;
+        readThreadFinished = false;
+        videoThreadFinished = false;
     }
     VideoPlayer* m_player;
 } VideoState;
@@ -82,18 +91,20 @@ class VideoPlayer : public QThread
     Q_OBJECT
 signals:
     void SIG_setImage(QImage img);
-    void SIG_seekRequest(int64_t pos);
 
 public:
     VideoPlayer();
-    void run() override;
 
-    void setStreamBuffer(StreamBuffer* sb);
+    void setUrl(const QString &url);
     void play();
     void pause();
     void stop(bool isWait);
     PlayerState playerState() const;
 
+    int64_t getCurrentPos();
+    int64_t getDuration();
+
+    void run() override;
     VideoState m_videoState;
 
 public slots:
@@ -101,7 +112,7 @@ public slots:
 
 private:
     PlayerState m_playerState;
-    StreamBuffer* m_streamBuffer;
+    QString m_url;
 };
 
 #endif // VIDEOPLAYER_H

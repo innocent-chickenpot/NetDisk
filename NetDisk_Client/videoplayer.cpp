@@ -1,31 +1,14 @@
 #include "videoplayer.h"
-#include "streambuffer.h"
 #include <QCoreApplication>
 #include <QDebug>
 
+// 前向声明
 static void audio_callback(void *userdata, Uint8 *stream, int len);
 static int audio_decode_frame(VideoState *is, uint8_t *audio_buf, int buf_size);
 static int find_stream_index(AVFormatContext *pformat_ctx, int *video_stream, int *audio_stream);
 static Uint32 timer_callback(Uint32 interval, void *param);
 static double synchronize_video(VideoState *is, AVFrame *src_frame, double pts);
 static int video_thread(void *arg);
-
-// ====== AVIO callbacks ======
-static int stream_read_callback(void *opaque, uint8_t *buf, int size)
-{
-    StreamBuffer *sb = (StreamBuffer *)opaque;
-    return sb->read(buf, size);
-}
-
-static int64_t stream_seek_callback(void *opaque, int64_t offset, int whence)
-{
-    StreamBuffer *sb = (StreamBuffer *)opaque;
-    int64_t newPos = sb->seek(offset, whence);
-    // Notify CKernel if seek is outside buffer range
-    // The seek() call may clear the buffer, CKernel needs to re-fetch
-    return newPos;
-}
-// ===========================
 
 double synchronize_video(VideoState *is, AVFrame *src_frame, double pts) {
     double frame_delay;
@@ -116,7 +99,6 @@ int video_thread(void *arg)
 
 VideoPlayer::VideoPlayer()
     : m_playerState(PlayerState::Stop)
-    , m_streamBuffer(nullptr)
 {
 }
 
@@ -125,10 +107,10 @@ void VideoPlayer::SendGetOneImage(QImage& img)
     emit SIG_setImage(img);
 }
 
-void VideoPlayer::setStreamBuffer(StreamBuffer* sb)
+void VideoPlayer::setUrl(const QString &url)
 {
     if (m_playerState != PlayerState::Stop) return;
-    m_streamBuffer = sb;
+    m_url = url;
     m_playerState = PlayerState::Playing;
     this->start();
 }
@@ -149,8 +131,9 @@ void VideoPlayer::pause()
 
 void VideoPlayer::stop(bool isWait)
 {
-    m_playerState = PlayerState::Stop;
+    m_videoState.isPause = false;
     m_videoState.quit = true;
+    m_playerState = PlayerState::Stop;
     if (isWait) {
         this->wait(3000);
     }
@@ -161,7 +144,21 @@ PlayerState VideoPlayer::playerState() const
     return m_playerState;
 }
 
-// ====== key change: run() uses AVIO instead of avformat_open_input(filepath) ======
+int64_t VideoPlayer::getCurrentPos()
+{
+    if (m_videoState.pFormatCtx == nullptr) return 0;
+    if (m_videoState.videoStream == -1 && m_videoState.audioStream == -1) return 0;
+    return (int64_t)m_videoState.audio_clock;
+}
+
+int64_t VideoPlayer::getDuration()
+{
+    if (m_videoState.pFormatCtx == nullptr) return 0;
+    int64_t duration = m_videoState.pFormatCtx->duration;
+    if (duration == AV_NOPTS_VALUE) return 0;
+    return duration;
+}
+
 void VideoPlayer::run()
 {
     int audioStream = -1;
@@ -174,6 +171,7 @@ void VideoPlayer::run()
     AVPacket *packet;
 
     av_register_all();
+    avformat_network_init();  // 启用网络支持（HTTP）
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER))
     {
         printf("Couldn't init SDL:%s\n", SDL_GetError());
@@ -181,26 +179,23 @@ void VideoPlayer::run()
     }
     memset(&m_videoState, 0, sizeof(VideoState));
 
-    // ==== AVIO replaces avformat_open_input ====
+    // ==== HTTP: 直接 avformat_open_input(url) ====
     AVFormatContext *pFormatCtx = avformat_alloc_context();
-    static const int kAvioBufSize = 32768;
-    m_videoState.avio_buf = (uint8_t*)av_malloc(kAvioBufSize);
-    m_videoState.avio_ctx = avio_alloc_context(
-        m_videoState.avio_buf, kAvioBufSize,
-        0,
-        m_streamBuffer,
-        stream_read_callback,
-        NULL,
-        stream_seek_callback
-    );
-    pFormatCtx->pb = m_videoState.avio_ctx;
+    AVDictionary *opts = NULL;
+    av_dict_set(&opts, "timeout", "10000000", 0);  // 10秒超时（微秒）
+    av_dict_set(&opts, "reconnect", "1", 0);
+    av_dict_set(&opts, "reconnect_streamed", "1", 0);
+    av_dict_set(&opts, "reconnect_delay_max", "5", 0);
 
-    if (avformat_open_input(&pFormatCtx, NULL, NULL, NULL) != 0)
+    qDebug() << "VideoPlayer: opening" << m_url;
+    if (avformat_open_input(&pFormatCtx, m_url.toStdString().c_str(), NULL, &opts) != 0)
     {
-        qDebug() << "can't open stream";
+        qDebug() << "can't open url:" << m_url;
+        av_dict_free(&opts);
         return;
     }
-    // ===========================================
+    av_dict_free(&opts);
+    // =========================================
 
     if (avformat_find_stream_info(pFormatCtx, NULL) < 0)
     {
@@ -369,14 +364,11 @@ void VideoPlayer::run()
         avcodec_close(pCodecCtx);
 
     avformat_close_input(&pFormatCtx);
-    av_freep(&m_videoState.avio_buf);
-    avio_context_free(&m_videoState.avio_ctx);
 
     m_videoState.readThreadFinished = true;
     m_playerState = PlayerState::Stop;
 }
 
-// ====== audio_decode_frame, audio_callback, find_stream_index, timer_callback ======
 int audio_decode_frame(VideoState *is, uint8_t *audio_buf, int buf_size)
 {
     AVPacket pkt;

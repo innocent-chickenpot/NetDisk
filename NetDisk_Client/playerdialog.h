@@ -32,11 +32,17 @@ private slots:
     void on_pb_pause_clicked();
     void on_pb_stop_clicked();
 
+    void slot_updateProgress();
+    void slot_sliderPressed();
+    void slot_sliderMoved(int value);
+    void slot_sliderReleased();
+
 private:
     Ui::PlayerDialog *ui;
     int isStop;
     VideoPlayer* m_player;
     QTimer m_timer;
+    bool m_isSeeking;
 };
 
 #endif // PLAYERDIALOG_H
