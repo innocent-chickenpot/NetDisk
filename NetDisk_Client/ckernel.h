@@ -84,7 +84,7 @@ private slots:
     //修改名字
     void  slot_changeName(QString newName);
     //播放网盘视频（在线流式）
-    void slot_playVideo(int fileid, QString dir, QString fileName);
+    void slot_playVideo(int fileid, QString dir, QString fileName, QString md5);
 
     //sqllite数据库相关
     //登陆之后，初始化数据

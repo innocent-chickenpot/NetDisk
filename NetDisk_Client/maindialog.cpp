@@ -317,16 +317,17 @@ void MainDialog::slot_playVideo(bool flag)
         }
     }
     if (array.isEmpty()) return;
-    // 获取选中文件的名称
-    QString fileName;
+    // 获取选中文件的名称和 MD5
+    QString fileName, fileMd5;
     for (int i = 0; i < count; ++i) {
         MyTableWidgetItem *item0 = (MyTableWidgetItem *)ui->table_file->item(i, 0);
         if (item0->checkState() == Qt::Checked) {
             fileName = item0->m_info.name;
+            fileMd5 = item0->m_info.md5;
             break;
         }
     }
-    Q_EMIT SIG_playVideo(array.first(), ui->lb_path->text(), fileName);
+    Q_EMIT SIG_playVideo(array.first(), ui->lb_path->text(), fileName, fileMd5);
 }
 
 void MainDialog::slot_uploadPause(bool flag)
@@ -841,7 +842,7 @@ void MainDialog::on_table_file_cellDoubleClicked(int row, int column)
         if (isVideo)
         {
             QString dir = ui->lb_path->text();
-            Q_EMIT SIG_playVideo(item0->m_info.fileid, dir, item0->m_info.name);
+            Q_EMIT SIG_playVideo(item0->m_info.fileid, dir, item0->m_info.name, item0->m_info.md5);
             return;
         }
     }

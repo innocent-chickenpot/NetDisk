@@ -86,8 +86,8 @@ CKernel::CKernel(QObject *parent) : QObject(parent),m_id(0),m_curDir("/")
     connect( m_mainDialog , SIGNAL(SIG_setDownloadPause(int,int)) ,
              this ,SLOT(slot_setDownloadPause(int,int)) );
 
-    connect(m_mainDialog, SIGNAL(SIG_playVideo(int,QString,QString)),
-            this, SLOT(slot_playVideo(int,QString,QString)));
+    connect(m_mainDialog, SIGNAL(SIG_playVideo(int,QString,QString,QString)),
+            this, SLOT(slot_playVideo(int,QString,QString,QString)));
 
 #ifdef USE_SERVER
     m_tcpServer = new TcpServerMediator;
@@ -1329,7 +1329,7 @@ void CKernel::slot_getDownloadTask(QList<FileInfo> &infoList)
 
 
 
-void CKernel::slot_playVideo(int fileid, QString dir, QString fileName)
+void CKernel::slot_playVideo(int fileid, QString dir, QString fileName, QString fileMd5)
 {
     // 1. 生成 timestamp 和 token
     int ts = (int)QDateTime::currentSecsSinceEpoch();
@@ -1340,8 +1340,8 @@ void CKernel::slot_playVideo(int fileid, QString dir, QString fileName)
     QString token = QString::fromLatin1(
         digest.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
 
-    // 2. 用 QUrl 构建 URL（自动处理路径编码，#include <QUrl> 已有）
-    QString path = "/files/" + QString::number(m_id) + dir + fileName;
+    // 2. 用 QUrl 构建 URL（磁盘文件用 MD5 命名，不是原始文件名）
+    QString path = "/files/" + QString::number(m_id) + dir + fileMd5;
     QUrl url;
     url.setScheme("http");
     url.setHost(m_ip);
