@@ -182,6 +182,8 @@ void VideoPlayer::run()
     // ==== HTTP: 直接 avformat_open_input(url) ====
     AVFormatContext *pFormatCtx = avformat_alloc_context();
     AVDictionary *opts = NULL;
+    // FFmpeg 4.0+ 安全机制：必须显式放行网络协议，否则无法打开 HTTP URL
+    av_dict_set(&opts, "protocol_whitelist", "file,http,https,tcp,tls,crypto", 0);
     av_dict_set(&opts, "timeout", "10000000", 0);  // 10秒超时（微秒）
     av_dict_set(&opts, "reconnect", "1", 0);
     av_dict_set(&opts, "reconnect_streamed", "1", 0);
