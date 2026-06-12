@@ -1335,7 +1335,10 @@ void CKernel::slot_playVideo(int fileid, QString dir, QString fileName)
     int ts = (int)QDateTime::currentSecsSinceEpoch();
     QString raw = QString::number(ts) + QString::number(m_id) + " NetDisk_Secret_Key";
     MD5 md5(raw.toStdString());
-    QString token = md5.toString().c_str();
+    // nginx secure_link 期望 base64-url-safe 编码，不是 hex
+    QByteArray digest((const char*)md5.digest(), 16);
+    QString token = QString::fromLatin1(
+        digest.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
 
     // 2. URL 编码文件名和路径（中文等特殊字符）
     QByteArray encodedName = QUrl::toPercentEncoding(fileName);
