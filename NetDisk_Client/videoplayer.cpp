@@ -190,9 +190,12 @@ void VideoPlayer::run()
     av_dict_set(&opts, "reconnect_delay_max", "5", 0);
 
     qDebug() << "VideoPlayer: opening" << m_url;
-    if (avformat_open_input(&pFormatCtx, m_url.toStdString().c_str(), NULL, &opts) != 0)
+    int ret = avformat_open_input(&pFormatCtx, m_url.toStdString().c_str(), NULL, &opts);
+    if (ret != 0)
     {
-        qDebug() << "can't open url:" << m_url;
+        char errbuf[256];
+        av_strerror(ret, errbuf, sizeof(errbuf));
+        qDebug() << "can't open url:" << m_url << "\nerror:" << errbuf;
         av_dict_free(&opts);
         return;
     }
