@@ -1341,17 +1341,14 @@ void CKernel::slot_playVideo(int fileid, QString dir, QString fileName)
     QByteArray encodedName = QUrl::toPercentEncoding(fileName);
     QByteArray encodedDir = QUrl::toPercentEncoding(dir);
 
-    // 3. 拼接 HTTP URL
-    // nginx alias /home/colin/NetDisk/
-    // 请求: /files/<userid>/<dir>/<filename>?md5=...&ts=...&uid=...
-    QString url = QString("http://%1:8080/files/%2%3%4?md5=%5&ts=%6&uid=%7")
-        .arg(m_ip)
-        .arg(m_id)
-        .arg(QString::fromUtf8(encodedDir))
-        .arg(QString::fromUtf8(encodedName))
-        .arg(token)
-        .arg(ts)
-        .arg(m_id);
+    // 3. 拼接 HTTP URL（不能用 .arg() 链，因为 URL 编码后的 %XX 会被 .arg() 误当占位符）
+    QString url = "http://" + m_ip + ":8080/files/"
+                  + QString::number(m_id)
+                  + QString::fromUtf8(encodedDir)
+                  + QString::fromUtf8(encodedName)
+                  + "?md5=" + token
+                  + "&ts=" + QString::number(ts)
+                  + "&uid=" + QString::number(m_id);
 
     qDebug() << "slot_playVideo URL:" << url;
 
