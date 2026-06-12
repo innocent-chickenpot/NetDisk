@@ -11,9 +11,9 @@
 //单例
 //1.对构造，拷贝构造，析构 私有化。2.提供静态的公有的获取对象的方法
 #include<INetMediator.h>
-#include "playcontext.h"
-#include "streambuffer.h"
-#include <QSet>
+
+class PlayerDialog;
+class VideoPlayer;
 
 //协议映射表
 class CKernel;
@@ -84,7 +84,7 @@ private slots:
     //修改名字
     void  slot_changeName(QString newName);
     //播放网盘视频（在线流式）
-    void slot_playVideo(int fileid, QString dir);
+    void slot_playVideo(int fileid, QString dir, QString fileName);
 
     //sqllite数据库相关
     //登陆之后，初始化数据
@@ -150,10 +150,9 @@ private:
     INetMediator* m_tcpServer;
 #endif
     PFUN m_netPackMAP[_DEF_PACK_COUNT];
-    QMap<int, PlayContext*> m_mapPlayContext;
-    QSet<int> m_pendingPlayTimestamps;
+    QMap<int, PlayerDialog*> m_mapPlayDialogs;  // timestamp → 播放窗口
 
-    void cleanupPlayContext(int timestamp);
+    void cleanupPlayDialog(int timestamp);
 
 };
 

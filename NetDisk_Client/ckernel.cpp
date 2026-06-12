@@ -8,8 +8,9 @@
 #include <QSettings>
 #include "playerdialog.h"
 #include "videoplayer.h"
-#include "streambuffer.h"
-#include "playcontext.h"
+#include "md5.h"
+#include <QUrl>
+#include <QDateTime>
 
 //宏定义协议映射表，方便阅读
 #define NetMap(a) m_netPackMAP [a - _DEF_PACK_BASE]
@@ -85,8 +86,8 @@ CKernel::CKernel(QObject *parent) : QObject(parent),m_id(0),m_curDir("/")
     connect( m_mainDialog , SIGNAL(SIG_setDownloadPause(int,int)) ,
              this ,SLOT(slot_setDownloadPause(int,int)) );
 
-    connect(m_mainDialog, SIGNAL(SIG_playVideo(int,QString)),
-            this, SLOT(slot_playVideo(int,QString)));
+    connect(m_mainDialog, SIGNAL(SIG_playVideo(int,QString,QString)),
+            this, SLOT(slot_playVideo(int,QString,QString)));
 
 #ifdef USE_SERVER
     m_tcpServer = new TcpServerMediator;
@@ -706,53 +707,6 @@ void CKernel::slot_dealFileHeaderRq(unsigned int lSendIP, char *buf, int nlen)
     //拆包
     STRU_FILE_HEADER_RQ* rq = (STRU_FILE_HEADER_RQ*)buf;
 
-    // 播放路径：检查是否是播放请求
-    if (m_pendingPlayTimestamps.contains(rq->timestamp) > 0)
-    {
-        m_pendingPlayTimestamps.erase(rq->timestamp);
-
-        PlayContext* ctx = new PlayContext;
-        ctx->fileid = rq->fileid;
-        ctx->timestamp = rq->timestamp;
-
-        ctx->streamBuffer = new StreamBuffer(rq->size);
-
-        ctx->playerDialog = new PlayerDialog;
-        ctx->videoPlayer = ctx->playerDialog->getVideoPlayer();
-        ctx->videoPlayer->setStreamBuffer(ctx->streamBuffer);
-
-        connect(ctx->playerDialog, &PlayerDialog::SIG_closePlay, this, [this, timestamp = rq->timestamp]() {
-            cleanupPlayContext(timestamp);
-        });
-
-        // 播放器 seek 时发送续传请求
-        connect(ctx->videoPlayer, &VideoPlayer::SIG_seekRequest, this, [this, timestamp = rq->timestamp](int64_t pos) {
-            if (m_mapPlayContext.count(timestamp) == 0) return;
-            PlayContext* pctx = m_mapPlayContext[timestamp];
-            STRU_CONTINUE_DOWNLOAD_RQ rq;
-            rq.fileid = pctx->fileid;
-            rq.timestamp = timestamp;
-            rq.pos = (int)pos;
-            rq.userid = m_id;
-            memset(rq.dir, 0, sizeof(rq.dir));
-            SendData((char*)&rq, sizeof(rq));
-        });
-
-        m_mapPlayContext[timestamp] = ctx;
-
-        ctx->playerDialog->show();
-
-        // 发送 FILE_HEADER_RS 触发服务端开始发送数据
-        STRU_FILE_HEADER_RS rs;
-        rs.fileid = rq->fileid;
-        rs.result = 1;
-        rs.timestamp = rq->timestamp;
-        rs.userid = m_id;
-        SendData((char*)&rs, sizeof(rs));
-
-        return;
-    }
-
     //创建文件信息结构体 赋值
     FileInfo info;
     //默认路径：syspath(不含最后的'/') + dir + name
@@ -814,32 +768,6 @@ void CKernel::slot_dealFileContentRq(unsigned int lSendIP, char *buf, int nlen)
 {
     //拆包
     STRU_FILE_CONTENT_RQ * rq = (STRU_FILE_CONTENT_RQ *)buf;
-
-    // 播放路径
-    if (m_mapPlayContext.count(rq->timestamp) > 0)
-    {
-        PlayContext* ctx = m_mapPlayContext[rq->timestamp];
-        ctx->streamBuffer->write((const uint8_t*)rq->content, rq->len);
-
-        STRU_FILE_CONTENT_RS rs;
-        rs.fileid = rq->fileid;
-        rs.len = rq->len;
-        rs.timestamp = rq->timestamp;
-        rs.userid = m_id;
-
-        if (rq->len < _DEF_BUFFER)
-        {
-            rs.result = 1;
-            ctx->streamBuffer->setEOF();
-        }
-        else
-        {
-            rs.result = 1;
-        }
-
-        SendData((char*)&rs, sizeof(rs));
-        return;
-    }
 
     //拿到文件信息结构
     if( m_mapTimestampToFileInfo.count( rq->timestamp ) == 0 ) return;
@@ -1401,39 +1329,62 @@ void CKernel::slot_getDownloadTask(QList<FileInfo> &infoList)
 
 
 
-void CKernel::slot_playVideo(int fileid, QString dir)
+void CKernel::slot_playVideo(int fileid, QString dir, QString fileName)
 {
-    int timestamp = QDateTime::currentDateTime().toString("hhmmsszzz").toInt();
-    while (m_mapTimestampToFileInfo.count(timestamp) > 0
-           || m_pendingPlayTimestamps.contains(timestamp) > 0)
-    {
-        timestamp++;
-    }
-    m_pendingPlayTimestamps.insert(timestamp);
+    // 1. 生成 timestamp 和 token
+    int ts = QDateTime::currentSecsSinceEpoch().toInt();
+    QString raw = QString::number(ts) + QString::number(m_id) + "NetDisk_Secret_Key";
+    MD5 md5(raw.toStdString());
+    QString token = md5.toString().c_str();
 
-    STRU_DOWNLOAD_FILE_RQ rq;
-    std::string strDir = dir.toStdString();
-    strcpy(rq.dir, strDir.c_str());
-    rq.fileid = fileid;
-    rq.timestamp = timestamp;
-    rq.userid = m_id;
+    // 2. URL 编码文件名和路径（中文等特殊字符）
+    QByteArray encodedName = QUrl::toPercentEncoding(fileName);
+    QByteArray encodedDir = QUrl::toPercentEncoding(dir);
 
-    SendData((char*)&rq, sizeof(rq));
+    // 3. 拼接 HTTP URL
+    // nginx alias /home/colin/NetDisk/
+    // 请求: /files/<userid>/<dir>/<filename>?md5=...&ts=...&uid=...
+    QString url = QString("http://%1:8080/files/%2%3%4?md5=%5&ts=%6&uid=%7")
+        .arg(m_ip)
+        .arg(m_id)
+        .arg(QString::fromUtf8(encodedDir))
+        .arg(QString::fromUtf8(encodedName))
+        .arg(token)
+        .arg(ts)
+        .arg(m_id);
+
+    qDebug() << "slot_playVideo URL:" << url;
+
+    // 4. 创建播放器
+    PlayerDialog* dialog = new PlayerDialog;
+    VideoPlayer* player = dialog->getVideoPlayer();
+
+    // 5. 管理生命周期
+    int key = ts;
+    connect(dialog, &PlayerDialog::SIG_closePlay, this, [this, key]() {
+        cleanupPlayDialog(key);
+    });
+    m_mapPlayDialogs[key] = dialog;
+
+    // 6. 显示窗口
+    dialog->show();
+
+    // 7. 设置 URL 开始播放
+    player->setUrl(url);
 }
 
-void CKernel::cleanupPlayContext(int timestamp)
+void CKernel::cleanupPlayDialog(int timestamp)
 {
-    if (m_mapPlayContext.count(timestamp) == 0) return;
+    if (m_mapPlayDialogs.count(timestamp) == 0) return;
 
-    PlayContext* ctx = m_mapPlayContext[timestamp];
-    ctx->videoPlayer->stop(true);
-    ctx->videoPlayer->wait(3000);
+    PlayerDialog* dialog = m_mapPlayDialogs[timestamp];
+    VideoPlayer* player = dialog->getVideoPlayer();
+    player->stop(true);
+    player->wait(3000);
 
-    delete ctx->videoPlayer;
-    delete ctx->streamBuffer;
-    delete ctx->playerDialog;
-    delete ctx;
-    m_mapPlayContext.erase(timestamp);
+    delete player;
+    delete dialog;
+    m_mapPlayDialogs.erase(timestamp);
 }
 
 #ifdef USE_SERVER
