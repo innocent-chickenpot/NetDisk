@@ -1384,7 +1384,7 @@ void CKernel::cleanupPlayDialog(int timestamp)
 
     delete player;
     delete dialog;
-    m_mapPlayDialogs.erase(timestamp);
+    m_mapPlayDialogs.remove(timestamp);
 }
 
 #ifdef USE_SERVER
