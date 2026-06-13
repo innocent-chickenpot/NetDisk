@@ -100,5 +100,6 @@ void packet_queue_flush(PacketQueue *q)
     q->first_pkt = NULL;
     q->nb_packets = 0;
     q->size = 0;
+    SDL_CondBroadcast(q->cond);
     SDL_UnlockMutex(q->mutex);
 }

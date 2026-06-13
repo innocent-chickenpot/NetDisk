@@ -30,7 +30,6 @@ private slots:
     void slot_setImage(QImage img);
     void on_pb_resume_clicked();
     void on_pb_pause_clicked();
-    void on_pb_stop_clicked();
 
     void slot_updateProgress();
     void slot_sliderPressed();

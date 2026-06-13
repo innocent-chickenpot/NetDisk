@@ -23,8 +23,6 @@ PlayerDialog::PlayerDialog(QWidget *parent)
     connect(ui->slider_videoProcess, SIGNAL(sliderReleased()), this, SLOT(slot_sliderReleased()));
 
     slot_PlayerStateChanged(PlayerState::Stop);
-
-    ui->pb_start->hide();
 }
 
 PlayerDialog::~PlayerDialog()
@@ -34,7 +32,6 @@ PlayerDialog::~PlayerDialog()
 
 void PlayerDialog::closeEvent(QCloseEvent *event)
 {
-    m_player->stop(true);
     emit SIG_closePlay();
     event->accept();
 }
@@ -60,13 +57,6 @@ void PlayerDialog::on_pb_pause_clicked()
     m_player->pause();
     ui->pb_resume->show();
     ui->pb_pause->hide();
-}
-
-void PlayerDialog::on_pb_stop_clicked()
-{
-    m_player->stop(true);
-    slot_PlayerStateChanged(PlayerState::Stop);
-    this->close();
 }
 
 void PlayerDialog::slot_PlayerStateChanged(int state)
@@ -137,19 +127,7 @@ void PlayerDialog::slot_sliderReleased()
     int64_t targetMs = ui->slider_videoProcess->value();
     int64_t targetUs = targetMs * 1000;
 
-    if (m_player->m_videoState.pFormatCtx) {
-        int streamIndex = m_player->m_videoState.videoStream;
-        if (streamIndex < 0) streamIndex = m_player->m_videoState.audioStream;
-        if (streamIndex >= 0) {
-            int64_t seekTarget = av_rescale_q(targetUs, AV_TIME_BASE_Q,
-                m_player->m_videoState.pFormatCtx->streams[streamIndex]->time_base);
-            av_seek_frame(m_player->m_videoState.pFormatCtx, streamIndex,
-                         seekTarget, AVSEEK_FLAG_BACKWARD);
-            packet_queue_flush(m_player->m_videoState.videoq);
-            if (m_player->m_videoState.audioq)
-                packet_queue_flush(m_player->m_videoState.audioq);
-        }
-    }
+    m_player->seekTo(targetUs);
 
     m_isSeeking = false;
 }

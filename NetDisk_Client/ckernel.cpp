@@ -696,6 +696,7 @@ void CKernel::slot_dealGetFileInfoRs(unsigned int lSendIP, char *buf, int nlen)
         info.name = QString::fromStdString( rs->fileInfo[i].name );
         info.size = rs->fileInfo[i].size;
         info.time = rs->fileInfo[i].time;
+        info.md5  = QString::fromStdString( rs->fileInfo[i].md5 );
 
         //插入到控件
         m_mainDialog->slot_insertFileInfo( info );
@@ -1332,7 +1333,7 @@ void CKernel::slot_getDownloadTask(QList<FileInfo> &infoList)
 void CKernel::slot_playVideo(int fileid, QString dir, QString fileName, QString fileMd5)
 {
     // 1. 生成 timestamp 和 token
-    int ts = (int)QDateTime::currentSecsSinceEpoch();
+    int ts = (int)QDateTime::currentSecsSinceEpoch() + 86400;  // 24小时内有效
     QString raw = QString::number(ts) + QString::number(m_id) + " NetDisk_Secret_Key";
     MD5 md5(raw.toStdString());
     // nginx secure_link 期望 base64-url-safe 编码，不是 hex
@@ -1356,36 +1357,56 @@ void CKernel::slot_playVideo(int fileid, QString dir, QString fileName, QString 
 
     qDebug() << "slot_playVideo URL:" << urlStr;
 
-    // 4. 创建播放器
-    PlayerDialog* dialog = new PlayerDialog;
-    VideoPlayer* player = dialog->getVideoPlayer();
+    // 4. 复用已有窗口或创建新窗口
+    PlayerDialog* dialog;
+    if (m_playerDialog) {
+        // 已有窗口存在，复用：先停止旧播放
+        dialog = m_playerDialog;
+        VideoPlayer* player = dialog->getVideoPlayer();
+        if (player->playerState() != PlayerState::Stop) {
+            player->stop(false);  // 非阻塞，设 quit 标志
+            player->wait(3000);   // 等待线程退出（flush 已加信号唤醒，不会超时）
+        }
+        // 断开旧连接，避免旧 lambda 引用错误的 data
+        disconnect(dialog, &PlayerDialog::SIG_closePlay, this, nullptr);
+    } else {
+        dialog = new PlayerDialog;
+        m_playerDialog = dialog;
+    }
 
     // 5. 管理生命周期
-    int key = ts;
-    connect(dialog, &PlayerDialog::SIG_closePlay, this, [this, key]() {
-        cleanupPlayDialog(key);
+    connect(dialog, &PlayerDialog::SIG_closePlay, this, [this]() {
+        cleanupPlayDialog();
     });
-    m_mapPlayDialogs[key] = dialog;
 
-    // 6. 显示窗口
+    // 6. 定位窗口（播放窗口左边缘 = 网盘窗口左边缘 + 宽度/2，50%重叠）
+    QRect mainGeo = m_mainDialog->geometry();
+    dialog->move(mainGeo.x() + mainGeo.width() / 2, mainGeo.y());
     dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
 
     // 7. 设置 URL 开始播放
+    VideoPlayer* player = dialog->getVideoPlayer();
     player->setUrl(urlStr);
+    dialog->slot_PlayerStateChanged(PlayerState::Playing);
 }
 
-void CKernel::cleanupPlayDialog(int timestamp)
+void CKernel::cleanupPlayDialog()
 {
-    if (m_mapPlayDialogs.count(timestamp) == 0) return;
+    if (!m_playerDialog) return;
 
-    PlayerDialog* dialog = m_mapPlayDialogs[timestamp];
+    PlayerDialog* dialog = m_playerDialog;
     VideoPlayer* player = dialog->getVideoPlayer();
+    qDebug() << "cleanupPlayDialog: stopping player, thread running:" << player->isRunning();
     player->stop(true);
-    player->wait(3000);
+    qDebug() << "cleanupPlayDialog: after stop(), thread running:" << player->isRunning();
 
     delete player;
+    qDebug() << "cleanupPlayDialog: player deleted";
     delete dialog;
-    m_mapPlayDialogs.remove(timestamp);
+    qDebug() << "cleanupPlayDialog: dialog deleted";
+    m_playerDialog = nullptr;
 }
 
 #ifdef USE_SERVER

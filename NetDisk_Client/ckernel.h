@@ -150,9 +150,9 @@ private:
     INetMediator* m_tcpServer;
 #endif
     PFUN m_netPackMAP[_DEF_PACK_COUNT];
-    QMap<int, PlayerDialog*> m_mapPlayDialogs;  // timestamp → 播放窗口
+    PlayerDialog* m_playerDialog = nullptr;  // 单播放窗口
 
-    void cleanupPlayDialog(int timestamp);
+    void cleanupPlayDialog();
 
 };
 

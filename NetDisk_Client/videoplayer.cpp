@@ -10,6 +10,15 @@ static Uint32 timer_callback(Uint32 interval, void *param);
 static double synchronize_video(VideoState *is, AVFrame *src_frame, double pts);
 static int video_thread(void *arg);
 
+static int interrupt_cb(void *opaque) {
+    VideoState *is = (VideoState *)opaque;
+    if (is->interrupted) {
+        qDebug() << "interrupt_cb: returning 1 (interrupt!)";
+        return 1;
+    }
+    return 0;
+}
+
 double synchronize_video(VideoState *is, AVFrame *src_frame, double pts) {
     double frame_delay;
     if (pts != 0) {
@@ -52,23 +61,38 @@ int video_thread(void *arg)
            continue;
         }
         if (packet_queue_get(is->videoq, packet, 1) <= 0) break;
+        if (is->seek_reset) {
+            video_pts = 0;
+            is->seek_reset = 0;
+        }
         if (is->audioStream != -1) {
             while(1)
             {
+                if (is->quit) break;
+                if (is->seek_reset) {
+                    video_pts = 0;
+                    break;
+                }
                 audio_pts = is->audio_clock;
                 if (video_pts <= audio_pts) break;
                 SDL_Delay(5);
             }
+            if (is->quit) break;
+        }
+        if (is->seek_reset) {
+            av_free_packet(packet);
+            continue;
         }
         ret = avcodec_decode_video2(pCodecCtx, pFrame, &got_picture, packet);
         if (ret < 0) {
             av_log(NULL, AV_LOG_ERROR, "Error decoding video frame\n");
             break;
         }
-        video_pts = pFrame->pts = pFrame->best_effort_timestamp;
-        video_pts *= 1000000 * av_q2d(is->video_st->time_base);
-        video_pts = synchronize_video(is, pFrame, video_pts);
         if (got_picture) {
+            video_pts = pFrame->pts = pFrame->best_effort_timestamp;
+            video_pts *= 1000000 * av_q2d(is->video_st->time_base);
+            video_pts = synchronize_video(is, pFrame, video_pts);
+
             sws_scale(img_convert_ctx,
                       (uint8_t const * const *) pFrame->data,
                       pFrame->linesize, 0, pCodecCtx->height, pFrameRGB->data,
@@ -131,11 +155,15 @@ void VideoPlayer::pause()
 
 void VideoPlayer::stop(bool isWait)
 {
+    qDebug() << "VideoPlayer::stop() called, thread running:" << this->isRunning();
     m_videoState.isPause = false;
+    m_videoState.interrupted = true;
     m_videoState.quit = true;
     m_playerState = PlayerState::Stop;
     if (isWait) {
-        this->wait(3000);
+        bool finished = this->wait(3000);
+        qDebug() << "VideoPlayer::stop() wait(3000) returned:" << finished
+                 << "thread running:" << this->isRunning();
     }
 }
 
@@ -157,6 +185,12 @@ int64_t VideoPlayer::getDuration()
     int64_t duration = m_videoState.pFormatCtx->duration;
     if (duration == AV_NOPTS_VALUE) return 0;
     return duration;
+}
+
+void VideoPlayer::seekTo(int64_t pos)
+{
+    m_videoState.seek_pos = pos;
+    m_videoState.seek_req = 1;
 }
 
 void VideoPlayer::run()
@@ -181,6 +215,8 @@ void VideoPlayer::run()
 
     // ==== HTTP: 直接 avformat_open_input(url) ====
     AVFormatContext *pFormatCtx = avformat_alloc_context();
+    pFormatCtx->interrupt_callback.callback = interrupt_cb;
+    pFormatCtx->interrupt_callback.opaque = &m_videoState;
     AVDictionary *opts = NULL;
     // FFmpeg 4.0+ 安全机制：必须显式放行网络协议，否则无法打开 HTTP URL
     av_dict_set(&opts, "protocol_whitelist", "file,http,https,tcp,tls,crypto", 0);
@@ -314,7 +350,27 @@ void VideoPlayer::run()
     int DelayCount = 0;
     while(1)
     {
-        if (m_videoState.quit) break;
+        if (m_videoState.quit) {
+            qDebug() << "run() main loop: quit=true, breaking";
+            break;
+        }
+        if (m_videoState.seek_req)
+        {
+            if (m_videoState.videoStream != -1)
+                packet_queue_flush(m_videoState.videoq);
+            if (m_videoState.audioStream != -1)
+                packet_queue_flush(m_videoState.audioq);
+            av_seek_frame(pFormatCtx, -1,
+                          m_videoState.seek_pos, AVSEEK_FLAG_BACKWARD);
+            if (m_videoState.videoStream != -1)
+                avcodec_flush_buffers(m_videoState.pCodecCtx);
+            if (m_videoState.audioStream != -1)
+                avcodec_flush_buffers(m_videoState.pAudioCodecCtx);
+            m_videoState.video_clock = (double)m_videoState.seek_pos;
+            m_videoState.audio_clock = (double)m_videoState.seek_pos;
+            m_videoState.seek_req = 0;
+            m_videoState.seek_reset = 1;
+        }
         if (m_videoState.audioStream != -1 && m_videoState.audioq->size > MAX_AUDIO_SIZE) {
             SDL_Delay(10);
             continue;
@@ -370,8 +426,12 @@ void VideoPlayer::run()
 
     avformat_close_input(&pFormatCtx);
 
+    if (m_videoState.audioStream != -1 && m_videoState.audioID != 0)
+        SDL_CloseAudioDevice(m_videoState.audioID);
+
     m_videoState.readThreadFinished = true;
     m_playerState = PlayerState::Stop;
+    qDebug() << "VideoPlayer::run() finished, thread exiting normally";
 }
 
 int audio_decode_frame(VideoState *is, uint8_t *audio_buf, int buf_size)
@@ -554,10 +614,11 @@ Uint32 timer_callback(Uint32 interval, void *param)
             av_log(NULL, AV_LOG_ERROR, "Error decoding video frame\n");
             break;
         }
-        video_pts = pFrame->pts = pFrame->best_effort_timestamp;
-        video_pts *= 1000000 * av_q2d(is->video_st->time_base);
-        video_pts = synchronize_video(is, pFrame, video_pts);
         if (got_picture) {
+            video_pts = pFrame->pts = pFrame->best_effort_timestamp;
+            video_pts *= 1000000 * av_q2d(is->video_st->time_base);
+            video_pts = synchronize_video(is, pFrame, video_pts);
+
             sws_scale(img_convert_ctx,
                       (uint8_t const * const *) pFrame->data,
                       pFrame->linesize, 0, pCodecCtx->height, pFrameRGB->data,

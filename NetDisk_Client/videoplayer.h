@@ -56,6 +56,10 @@ typedef struct VideoState {
     // 播放控制
     bool isPause;
     bool quit;
+    volatile bool interrupted;
+    int seek_req;
+    int64_t seek_pos;
+    int seek_reset;
     bool readFinished;
     bool readThreadFinished;
     bool videoThreadFinished;
@@ -79,6 +83,10 @@ typedef struct VideoState {
         video_tid = nullptr;
         isPause = false;
         quit = false;
+        interrupted = false;
+        seek_req = 0;
+        seek_pos = 0;
+        seek_reset = 0;
         readFinished = false;
         readThreadFinished = false;
         videoThreadFinished = false;
@@ -103,6 +111,7 @@ public:
 
     int64_t getCurrentPos();
     int64_t getDuration();
+    void seekTo(int64_t pos);
 
     void run() override;
     VideoState m_videoState;
