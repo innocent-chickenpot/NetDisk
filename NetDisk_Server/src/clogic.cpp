@@ -334,17 +334,17 @@ void CLogic::dealGetFileInfoRq(sock_fd clientfd, char *szbuf, int nlen)
 
     // 根据 id dir 查表(视图) 获取文件信息
     char sqlbuf[1000] = "";
-    sprintf( sqlbuf , "select f_id , f_name , f_size , f_uploadtime , f_type from user_file_info where u_id = %d and f_dir = '%s' and f_state = 1;" , rq->userid , rq->dir );
+    sprintf( sqlbuf , "select f_id , f_name , f_size , f_uploadtime , f_type , f_MD5 from user_file_info where u_id = %d and f_dir = '%s' and f_state = 1;" , rq->userid , rq->dir );
 
     list<string> lstRes;
-    bool res = m_sql->SelectMysql( sqlbuf , 5 , lstRes );
+    bool res = m_sql->SelectMysql( sqlbuf , 6 , lstRes );
     if( !res ){
         std::cout << "select fail:" << sqlbuf << std::endl;
         return;
     }
 
     if( lstRes.size() == 0 ) return;
-    int count = lstRes.size() / 5;
+    int count = lstRes.size() / 6;
 
     // 写回复包
     int packlen = sizeof(STRU_GET_FILE_INFO_RS) + count*sizeof(STRU_FILE_INFO);
@@ -361,12 +361,14 @@ void CLogic::dealGetFileInfoRq(sock_fd clientfd, char *szbuf, int nlen)
         int f_size = stoi( lstRes.front() ); lstRes.pop_front();
         string time = lstRes.front() ; lstRes.pop_front();
         string f_type = lstRes.front() ; lstRes.pop_front();
+        string f_md5 = lstRes.front() ; lstRes.pop_front();
 
         rs->fileInfo[i].fileid = f_id;
         strcpy( rs->fileInfo[i].fileType , f_type.c_str() );
         strcpy( rs->fileInfo[i].name , name.c_str() );
         strcpy( rs->fileInfo[i].time , time.c_str() );
         rs->fileInfo[i].size = f_size;
+        strcpy( rs->fileInfo[i].md5 , f_md5.c_str() );
     }
 
     // 发送

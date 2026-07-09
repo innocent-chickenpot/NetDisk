@@ -271,12 +271,14 @@ struct STRU_FILE_INFO
         memset( name    , 0 , sizeof(name) );
         memset( time    , 0 , sizeof(time) );
         memset( fileType , 0 , sizeof(fileType) );
+        memset( md5     , 0 , sizeof(md5) );
     }
     int fileid;
     char name[_MAX_PATH_SIZE];
     char time[_MAX_SIZE];
     int size;
     char fileType[_DEF_TYPE_LEN];
+    char md5[_MAX_SIZE];  // 文件 MD5（磁盘文件名）
 };
 
 // 获取文件信息回复

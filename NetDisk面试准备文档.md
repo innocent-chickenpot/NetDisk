@@ -198,7 +198,7 @@
 
 下载续传的流程类似但方向不同：客户端根据本地文件的实际大小（用 QFileInfo 获取）确定已下载了多少，以追加模式打开本地文件——注意是 ab 追加模式不是 wb 覆盖模式，不能破坏已下载的内容。发 CONTINUE_DOWNLOAD_RQ 告知服务端从哪个位置开始发。服务端打开文件后 lseek 到客户端指定的偏移，直接 read 发块，不需要额外确认。
 
-还有一个修过的 Bug 值得在面试里提：续传回复处理函数 slot_dealContinueUploadRs 中，更新 UI 进度条的逻辑原本放在"if map 中存在 info"的条件分支里面。但程序重启后登录加载的任务，info 不在 map 中，导致进度条不会更新。解决方法是把进度更新移到 if 之前，先无条件更新 UI，再判断是否开始发块。这个 Bug 反映了状态管理中的"两层判断"问题——map 中有没有 info 代表进程是否存活，但 UI 更新不应该依赖这个判断。
+
 
 ---
 
@@ -345,6 +345,42 @@ SQLite 默认是 rollback journal 模式——写的时候把旧页复制到 jou
 **追问二：如果不用 SQLite，现在有个更好的替代吗？**
 
 如果这个项目用 Qt6 或 C++17，可以考虑 LevelDB——Google 开源的嵌入式键值存储，LSM-Tree 结构，写入性能比 SQLite 更好，但不支持 SQL 查询。还有一个选项是 UnQLite，无 SQL 的嵌入式文档数据库。但目前项目用的 Qt5 + C++11，SQLite 是 Qt 原生支持的方案，没有引入外部依赖的必要。"
+
+### Q: 客户端为什么采用 Qt，不用别的框架？
+
+这是面试里很容易被追问的设计决策。先说要解决的问题：客户端需要一个跨平台的桌面 GUI 框架，同时要和 C++ 后端代码无缝集成。
+
+**候选方案对比**
+
+| 方案 | 语言 | 优点 | 为什么不选 |
+|------|------|------|-----------|
+| MFC | C++ | Windows 原生，体积小 | 微软已不维护，API 老旧，无布局管理器 UI 全靠手动拖坐标，不能跨平台 |
+| Win32 原生 | C | 最底层，无依赖 | 逐行写 CreateWindow 注册窗口类手动消息循环，开发效率极低 |
+| Electron | JS/HTML | UI 灵活，生态丰富 | 每个窗口自带一个 Chromium，内存轻松几百 MB，传文件的客户端做成这样太重了 |
+| WPF/C# | C# | Win UI 效果好 | 绑定 .NET 生态，不能跨平台，与项目 C++ 核心不匹配 |
+| Qt5 | C++ | 跨平台，信号槽，Qt Creator | 服务端已经是 C++，客户端也用 C++ 保持技术栈一致 |
+
+**核心原因**
+
+第一，语言一致性。服务端是纯 C++ 写的——socket 编程、epoll、线程池、MySQL C API 全部是 C/C++。客户端也用 C++ 加 Qt，整个项目一个语言贯穿到底。断点续传的 FileInfo 结构体、网络协议的 PackType 枚举、MD5 算法实现——这些代码直接跨客户端和服务端复用。如果用 Electron，网络层得用 Node.js 的 socket 库重写、协议结构体得定义一套 JavaScript 对象、MD5 得用 crypto-js，两边代码互不通用，维护成本翻倍。
+
+第二，信号槽机制。这是 Qt 最核心的特性，彻底解决了 GUI 程序的异步通信问题。我们项目里大量使用了这个——CKernel 的网络线程收到数据后通过 SIG_ReadyData 信号发出，Qt 的 QueuedConnection 自动把槽函数调用排队到主线程，天然线程安全不需要手动加锁。文件上传进度更新——SIG_updateUploadFileProgress 跨 CKernel 和 MainDialog 两个对象通信，解耦得非常干净。如果用 MFC 或 Win32，这些都得靠手动 PostMessage 传递 WPARAM/LPARAM，可读性和维护性差很多。
+
+第三，跨平台能力。虽然当前只在 Windows 上跑，但 Qt 代码本身对 Linux 和 macOS 是兼容的。如果将来需要 Linux 客户端，改一下底层 socket 调用（WinSock2 换 BSD socket），其余 UI 代码和业务逻辑完全不用动。
+
+第四，集成工具链完整。Qt Creator 这个 IDE 内置了 UI 设计师，拖拽控件出 .ui 文件后自动生成代码，比手写布局快太多。qmake 管理项目编译，pro 文件加一行 SOURCES += 就纳入编译。还有 QSS 样式表能定制控件外观——比如进度条颜色、按钮样式——语法跟 CSS 几乎一样，上手快。
+
+第五，附加模块丰富。数据库方面有 QSqlDatabase 直接连 SQLite，不用单独引入 sqlite3.h 写 C API。文件操作有 QFile、QFileInfo、QDir 一套面向对象封装，比 C 的 fopen/fread 好用。网络有 QTcpSocket 封装 TCP，虽然我们底层自己写了 WinSock2 做精细控制，但如果需要快速原型，QTcpSocket 就是一行 connectToHost 的事。线程有 QThread，虽然不是每个地方都用（FFmpeg 解码线程用 SDL_Thread），但 CKernel 里 processEvents 配合 QThread::msleep 处理暂停循环就是靠它。
+
+第六，版本和编译环境。用 Qt 5.12 而不是 Qt 6，因为 RadioPlayerDemo 提供的 FFmpeg 4.2.2 和 SDL2 2.0.10 是用 MinGW 32-bit 编的，跟 Qt 5.12 MinGW 32-bit 是同一套工具链。Qt6 去掉了 MinGW 支持主推 MSVC，如果强上 Qt6 就得重新编 FFmpeg 库，风险和工作量不划算。
+
+**追问：Qt 的缺点？**
+
+最大的问题是体积——Qt5 的动态库 Qt5Core.dll、Qt5Gui.dll、Qt5Widgets.dll 加起来十几 MB，加上 FFmpeg 和 SDL2 的 DLL，安装包不小。如果是商业发布可以用静态编译或者只链接用到的模块来压缩。其次是 MOC 预处理器——信号槽不是标准 C++ 语法，需要 Qt 的 moc 工具先把信号槽声明转成标准 C++ 再编译，增加了构建步骤。但这两个代价在当前项目规模下完全可接受。
+
+**追问：如果重来会换吗？**
+
+如果是纯 Windows 不考虑跨平台，而且追求极致轻量，可以考虑直接用 Win32 + ImGui 做 UI，安装包能控制在几百 KB。如果是 Web 向的网盘产品（类似百度网盘 Web 版），Electron 也有它的道理——前端团队可以复用。但回到这个项目的定位——C++ 全栈教学项目，展示从 socket 到 UI 的完整链路——Qt 仍然是最合适的选择。
 
 ### Q: 和市面上的网盘产品有什么差距？
 商业网盘如百度网盘是分布式海量用户系统，有成百上千台服务器、CDN 加速节点、在线文档预览、全文检索、AI 智能分类等功能。我这个是教学性质的全栈实现，一台服务器跑所有东西。优势是全自研的——从 socket 编程、epoll 事件循环、线程池、自定义协议、数据库设计到 Qt 界面，每一行代码我都理解。协议精简没有 HTTP 的冗余头部开销。代码完全可控可以按需修改。差距在分布式架构、数据加密、CDN、在线预览、移动端支持这些工程化方面。

@@ -12,3 +12,13 @@ build-*/
 
 # Worktrees
 .worktrees/
+
+# Claude Code
+.claude/
+
+# Windows
+desktop.ini
+
+# Third-party libraries (too large, use system package manager instead)
+RadioPlayerDemo/SDL2-2.0.10/
+RadioPlayerDemo/ffmpeg-4.2.2/
