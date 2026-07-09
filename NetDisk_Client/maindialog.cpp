@@ -833,7 +833,10 @@ void MainDialog::on_table_file_cellDoubleClicked(int row, int column)
     if (item0->m_info.type == "file")
     {
         QString name = item0->m_info.name.toLower();
-        QStringList videoExts = {".mp4", ".avi", ".mkv", ".webm", ".mov", ".flv", ".wmv", ".rmvb", ".ts", ".m4v"};
+        QStringList videoExts = {//视频
+           ".mp4", ".avi", ".mkv", ".webm", ".mov", ".flv", ".wmv", ".rmvb", ".ts", ".m4v",
+                                 // 音频
+           ".mp3", ".aac", ".flac", ".wav", ".ogg", ".wma", ".m4a",".opus"};
         bool isVideo = false;
         for (const QString &ext : videoExts)
         {

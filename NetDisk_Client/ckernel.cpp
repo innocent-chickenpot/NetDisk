@@ -1342,7 +1342,7 @@ void CKernel::slot_playVideo(int fileid, QString dir, QString fileName, QString 
         digest.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
 
     // 2. 用 QUrl 构建 URL（磁盘文件用 MD5 命名，不是原始文件名）
-    QString path = "/files/" + QString::number(m_id) + dir + fileMd5;
+    QString path = "/files/" + fileMd5.mid(0, 2) + "/" + fileMd5;
     QUrl url;
     url.setScheme("http");
     url.setHost(m_ip);
@@ -1402,11 +1402,11 @@ void CKernel::cleanupPlayDialog()
     player->stop(true);
     qDebug() << "cleanupPlayDialog: after stop(), thread running:" << player->isRunning();
 
-    delete player;
-    qDebug() << "cleanupPlayDialog: player deleted";
-    delete dialog;
-    qDebug() << "cleanupPlayDialog: dialog deleted";
     m_playerDialog = nullptr;
+    player->deleteLater();
+    qDebug() << "cleanupPlayDialog: player scheduled for deletion";
+    dialog->deleteLater();
+    qDebug() << "cleanupPlayDialog: dialog scheduled for deletion";
 }
 
 #ifdef USE_SERVER

@@ -64,6 +64,9 @@ typedef struct VideoState {
     bool readThreadFinished;
     bool videoThreadFinished;
 
+    // 编解码器互斥锁 — seek 时主线程 flush codec 与解码线程竞争
+    SDL_mutex *codec_mutex;
+
     int64_t start_time;
 
     VideoState()
@@ -90,6 +93,7 @@ typedef struct VideoState {
         readFinished = false;
         readThreadFinished = false;
         videoThreadFinished = false;
+        codec_mutex = nullptr;
     }
     VideoPlayer* m_player;
 } VideoState;
